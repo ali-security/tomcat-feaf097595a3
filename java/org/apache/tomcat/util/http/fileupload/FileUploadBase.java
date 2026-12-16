@@ -133,6 +133,24 @@ public abstract class FileUploadBase {
     private long fileSizeMax = -1;
 
     /**
+     * The maximum permitted number of files that may be uploaded in a single
+     * request. A value of -1 indicates no maximum.
+     */
+    private long fileCountMax = -1;
+
+    /**
+     * The default limit, in bytes, for the size of an individual part's
+     * headers.
+     */
+    public static final int DEFAULT_PART_HEADER_SIZE_MAX = 512;
+
+    /**
+     * The maximum permitted size, in bytes, of the headers for an individual
+     * part. A value of -1 indicates no maximum.
+     */
+    private int partHeaderSizeMax = DEFAULT_PART_HEADER_SIZE_MAX;
+
+    /**
      * The content encoding to use when reading part headers.
      */
     private String headerEncoding;
@@ -209,6 +227,44 @@ public abstract class FileUploadBase {
     }
 
     /**
+     * Returns the maximum number of files allowed in a single request.
+     *
+     * @return The maximum number of files allowed in a single request.
+     */
+    public long getFileCountMax() {
+        return fileCountMax;
+    }
+
+    /**
+     * Sets the maximum number of files allowed per request.
+     *
+     * @param fileCountMax The new limit. {@code -1} means no limit.
+     */
+    public void setFileCountMax(final long fileCountMax) {
+        this.fileCountMax = fileCountMax;
+    }
+
+    /**
+     * Returns the maximum size, in bytes, of the headers for an individual
+     * part.
+     *
+     * @return The maximum size, in bytes, of the headers for an individual
+     *         part. A value of -1 indicates no maximum.
+     */
+    public int getPartHeaderSizeMax() {
+        return partHeaderSizeMax;
+    }
+
+    /**
+     * Sets the maximum size, in bytes, of the headers for an individual part.
+     *
+     * @param partHeaderSizeMax The new limit. {@code -1} means no limit.
+     */
+    public void setPartHeaderSizeMax(int partHeaderSizeMax) {
+        this.partHeaderSizeMax = partHeaderSizeMax;
+    }
+
+    /**
      * Retrieves the character encoding used when reading the headers of an
      * individual part. When not specified, or <code>null</code>, the request
      * encoding is used. If that is also not specified, or <code>null</code>,
@@ -282,7 +338,14 @@ public abstract class FileUploadBase {
             if (fac == null) {
                 throw new NullPointerException("No FileItemFactory has been set.");
             }
+            final long fileCountMax = getFileCountMax();
             while (iter.hasNext()) {
+                if (fileCountMax > -1 && items.size() >= fileCountMax) {
+                    // The next item will exceed the limit.
+                    throw new SizeLimitExceededException(String.format(
+                            "the request was rejected because the number of parts exceeds the configured maximum (%s)",
+                            Long.valueOf(fileCountMax)), items.size() + 1, fileCountMax);
+                }
                 final FileItemStream item = iter.next();
                 // Don't use getName() here to prevent an InvalidFileNameException.
                 final String fileName = ((FileItemIteratorImpl.FileItemStreamImpl) item).name;
@@ -849,6 +912,7 @@ public abstract class FileUploadBase {
                         String.format("The boundary specified in the %s header is too long", CONTENT_TYPE), iae);
             }
             multi.setHeaderEncoding(charEncoding);
+            multi.setPartHeaderSizeMax(getPartHeaderSizeMax());
 
             skipPreamble = true;
             findNextItem();
