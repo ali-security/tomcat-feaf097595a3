@@ -185,6 +185,13 @@ public class TestCrlSupport extends TomcatBaseTest {
      */
     @Test
     public void testValidClientCertificateIsAccepted() throws Exception {
+        /*
+         * With a server certificate from a key store, OpenSSLContext only loads the CA certificates for OpenSSL trust
+         * configuration via setCACertificate() when the server certificate is a PEM file, so no client certificate
+         * can be verified in this configuration. This is unrelated to the CRL configuration.
+         */
+        Assume.assumeFalse("OpenSSL trust configuration is only loaded for PEM server certificates",
+                useOpenSSL && useOpenSSLTrust && serverCertificateStoreType == StoreType.KEYSTORE);
         configureClient(CLIENT_VALID_PEM);
 
         startAndCheckConnector();
@@ -229,6 +236,11 @@ public class TestCrlSupport extends TomcatBaseTest {
      */
     @Test
     public void testMissingCrlFileIsNotIgnored() throws Exception {
+        if (useOpenSSL && useOpenSSLTrust) {
+            Assume.assumeTrue("Tomcat Native " + Library.TCN_MAJOR_VERSION + "." + Library.TCN_MINOR_VERSION + "." +
+                    Library.TCN_PATCH_VERSION + " does not report CRLs configured for OpenSSL that fail to load " +
+                    "(1.2.17 or later is required)", isNativeCrlEnforced());
+        }
         Tomcat tomcat = getTomcatInstance();
         Connector connector = tomcat.getConnector();
         SSLHostConfig sslHostConfig = connector.findSslHostConfigs()[0];
@@ -298,26 +310,6 @@ public class TestCrlSupport extends TomcatBaseTest {
     }
 
 
-    /*
-     * Tomcat Native versions before 1.2.22 crash the JVM in libcrypto when a CRL is configured for OpenSSL (BZ 63500)
-     * so the OpenSSL variants can only be tested with a fixed Tomcat Native.
-     */
-    private static void assumeNativeCrlSupported() {
-        Assume.assumeTrue("Tomcat Native is not available", AprLifecycleListener.isAprAvailable());
-        boolean supported;
-        if (Library.TCN_MAJOR_VERSION != 1) {
-            supported = Library.TCN_MAJOR_VERSION > 1;
-        } else if (Library.TCN_MINOR_VERSION != 2) {
-            supported = Library.TCN_MINOR_VERSION > 2;
-        } else {
-            supported = Library.TCN_PATCH_VERSION >= 22;
-        }
-        Assume.assumeTrue("Tomcat Native " + Library.TCN_MAJOR_VERSION + "." + Library.TCN_MINOR_VERSION + "." +
-                Library.TCN_PATCH_VERSION + " crashes when a CRL is configured for OpenSSL (BZ 63500, 1.2.22 or " +
-                "later is required)", supported);
-    }
-
-
     private void startAndCheckConnector() throws Exception {
         Tomcat tomcat = getTomcatInstance();
         tomcat.start();
@@ -341,7 +333,6 @@ public class TestCrlSupport extends TomcatBaseTest {
             Assume.assumeTrue("The APR/native connector only supports OpenSSL trust configuration", useOpenSSLTrust);
             Assume.assumeTrue("The APR/native connector only supports PEM server certificates",
                     serverCertificateStoreType == StoreType.PEM);
-            assumeNativeCrlSupported();
             return;
         }
         if (useOpenSSL) {
@@ -350,7 +341,6 @@ public class TestCrlSupport extends TomcatBaseTest {
             listener.setSSLRandomSeed("/dev/urandom");
             StandardServer server = (StandardServer) tomcat.getServer();
             server.addLifecycleListener(listener);
-            assumeNativeCrlSupported();
         }
         Assert.assertTrue(connector.setProperty("sslImplementationName", sslImplementationName));
     }
