@@ -360,7 +360,9 @@ public class TestApplicationHttpRequest extends TomcatBaseTest {
 
     @Test
     public void testRecycleWithFailingSessionEndAccess() {
-        Request connectorRequest = new Request();
+        // TesterRequest provides the Context and request URI that
+        // ApplicationHttpRequest reads when it wraps the request
+        Request connectorRequest = new org.apache.tomcat.unittest.TesterRequest();
         connectorRequest.setCoyoteRequest(new org.apache.coyote.Request());
 
         ApplicationHttpRequest request = new ApplicationHttpRequest(
