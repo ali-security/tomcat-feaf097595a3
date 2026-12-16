@@ -260,6 +260,7 @@ public class RewriteValve extends ValveBase {
                 }
             } catch (IOException e) {
                 containerLog.error("Error reading configuration", e);
+                break;
             }
         }
         this.rules = rules.toArray(new RewriteRule[0]);
@@ -420,11 +421,7 @@ public class RewriteValve extends ValveBase {
                                         REWRITE_QUERY_ENCODER.encode(rewrittenQueryStringRewriteEncoded, uriCharset));
                                 urlStringEncoded.append('&');
                                 urlStringEncoded.append(originalQueryStringEncoded);
-                            } else if (index == urlStringEncoded.length() - 1) {
-                                // if the ? is the last character delete it, its only purpose was to
-                                // prevent the rewrite module from appending the query string
-                                urlStringEncoded.deleteCharAt(index);
-                            } else {
+                            } else if (!rewrittenQueryStringRewriteEncoded.isEmpty()) {
                                 urlStringEncoded.append('?');
                                 urlStringEncoded.append(
                                         REWRITE_QUERY_ENCODER.encode(rewrittenQueryStringRewriteEncoded, uriCharset));
@@ -484,12 +481,13 @@ public class RewriteValve extends ValveBase {
 
                 // - chain (skip remaining chained rules if this one does not match)
                 if (rule.isChain() && newtest == null) {
-                    for (int j = i; j < rules.length; j++) {
-                        if (!rules[j].isChain()) {
-                            i = j;
-                            break;
-                        }
+                    // Skip the remaining rules in the chain, including the
+                    // terminal rule that does not have the chain flag set.
+                    int j = i + 1;
+                    while (j < rules.length && rules[j].isChain()) {
+                        j++;
                     }
+                    i = j;
                     continue;
                 }
                 // - last (stop rewriting here)
@@ -498,7 +496,7 @@ public class RewriteValve extends ValveBase {
                 }
                 // - next (redo again)
                 if (rule.isNext() && newtest != null) {
-                    i = 0;
+                    i = -1;
                     continue;
                 }
                 // - skip (n rules)
