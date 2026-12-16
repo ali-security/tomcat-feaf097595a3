@@ -237,14 +237,17 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
             Thread.sleep(50);
         }
         Assert.assertEquals(0, blocked.get());
+        /*
+         * The work queued for the started asynchronous request is processed. Whether any other work queued for the
+         * started streams is also processed depends on writes to the closed socket completing so is not asserted here.
+         */
         Assert.assertEquals("onComplete() calls", 1, asyncCompletions.get());
-        waitForQueuedStreams(0);
-        waitForRetainedStreams(0);
     }
 
 
     /*
-     * Nothing in the queue will be processed once the connection has closed so it must be released.
+     * Streams that are waiting to start processing never will once the connection has closed so they must be
+     * released.
      */
     @Test
     public void testQueueIsClearedOnClose() throws Exception {
@@ -260,7 +263,12 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
 
         closeConnection();
 
-        waitForQueuedStreams(0);
+        /*
+         * Streams that have not started processing are released. Work queued for streams that have started stays in
+         * the queue. It is processed as execution slots become available which, as the socket is closed, depends on
+         * writes completing so it is not asserted here.
+         */
+        waitForNoQueuedStreamStarts();
     }
 
 
@@ -361,6 +369,28 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
         for (int i = 0; i < 4; i++) {
             sendData(streamId, new byte[1024]);
         }
+    }
+
+
+    private void waitForNoQueuedStreamStarts() throws Exception {
+        Field queueField = Http2UpgradeHandler.class.getDeclaredField("queuedRunnable");
+        queueField.setAccessible(true);
+
+        int waiting = -1;
+        long end = System.nanoTime() + 5000000000L;
+        while (System.nanoTime() < end) {
+            waiting = 0;
+            for (Object streamRunnable : (Queue<?>) queueField.get(handler)) {
+                if (((StreamRunnable) streamRunnable).isInitial()) {
+                    waiting++;
+                }
+            }
+            if (waiting == 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        Assert.assertEquals("queued stream starts", 0, waiting);
     }
 
 
